@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EWB 定制问题库交互式展示工具</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div>
+        <p class="eyebrow">Nike EWB FY27 Custom Question Pool</p>
+        <h1>EWB 定制问题库</h1>
+      </div>
+      <div class="header-stats" aria-label="题库概览">
+        <div>
+          <strong id="statQuestionCount">0</strong>
+          <span>已录入题目</span>
+        </div>
+        <div>
+          <strong id="statDirectionCount">0</strong>
+          <span>浏览方向</span>
+        </div>
+        <div>
+          <strong>最多 5</strong>
+          <span>选入题目上限</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="app-shell">
+      <aside class="control-panel" aria-label="筛选与方向">
+        <section class="panel-section">
+          <div class="section-heading">
+            <h2>筛选</h2>
+            <button id="resetFilters" class="icon-button" type="button" title="重置筛选" aria-label="重置筛选">↺</button>
+          </div>
+          <label class="search-box">
+            <span>搜索</span>
+            <input id="searchInput" type="search" placeholder="题号、题目、场景、行动建议" />
+          </label>
+          <div class="filter-block">
+            <span class="filter-label">层级</span>
+            <div id="levelFilters" class="segmented"></div>
+          </div>
+          <div class="filter-block">
+            <span class="filter-label">方向</span>
+            <div id="directionFilters" class="direction-list"></div>
+          </div>
+        </section>
+      </aside>
+
+      <section class="content-area">
+        <nav class="view-tabs" aria-label="视图切换">
+          <button class="tab is-active" type="button" data-view="cards">单题卡片</button>
+          <button class="tab" type="button" data-view="pyramid">金字塔动态视图</button>
+        </nav>
+
+        <section id="cardsView" class="view is-active" aria-label="单题卡片视图">
+          <div class="view-intro">
+            <div>
+              <h2>按方向成组理解题目</h2>
+              <p>工厂通常从 1-2 个方向中选择题目，同方向题目之间会形成更完整的诊断逻辑。</p>
+            </div>
+            <div id="activeSummary" class="active-summary"></div>
+          </div>
+          <div id="directionGroups" class="direction-groups"></div>
+        </section>
+
+        <section id="pyramidView" class="view" aria-label="金字塔动态视图">
+          <div class="pyramid-layout">
+            <section id="measurementMap" class="measurement-map measurement-map-stage" aria-label="完整测量地图"></section>
+            <aside class="selection-desk" aria-label="拖拽选题区">
+              <div class="section-heading">
+                <h2>输入A：喜欢并选定的题目</h2>
+                <button id="clearSelection" class="secondary-button" type="button">清空</button>
+              </div>
+              <p class="desk-note">这里列出所有已点亮 ❤️ 的题目；最多选择 5 道加入测量地图。</p>
+              <div id="questionTray" class="question-tray"></div>
+              <div id="factorySelector" class="factory-selector"></div>
+              <div id="coverageNarrative" class="coverage-narrative"></div>
+            </aside>
+          </div>
+          <section id="matchNarrative" class="match-narrative" aria-label="匹配检验"></section>
+        </section>
+      </section>
+    </main>
+
+    <dialog id="questionDialog" class="question-dialog">
+      <button id="closeDialog" class="dialog-close" type="button" aria-label="关闭">×</button>
+      <div id="dialogContent"></div>
+    </dialog>
+
+    <script src="./data/ewb-data.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
