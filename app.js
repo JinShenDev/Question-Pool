@@ -12,6 +12,10 @@ const state = {
   comparisonFactoryIds: new Set(),
   activeMapChip: "",
   mapSelectionKey: "",
+  thinkingScores: {},
+  thinkingAssistantOpen: false,
+  thinkingCurrentId: "",
+  thinkingFinished: false,
 };
 
 const MAX_SELECTED_QUESTIONS = 5;
@@ -84,10 +88,8 @@ const els = {
   cardsView: document.querySelector("#cardsView"),
   pyramidView: document.querySelector("#pyramidView"),
   questionTray: document.querySelector("#questionTray"),
-  factorySelector: document.querySelector("#factorySelector"),
-  coverageNarrative: document.querySelector("#coverageNarrative"),
+  thinkingAssistant: document.querySelector("#thinkingAssistant"),
   measurementMap: document.querySelector("#measurementMap"),
-  matchNarrative: document.querySelector("#matchNarrative"),
   clearSelection: document.querySelector("#clearSelection"),
   dialog: document.querySelector("#questionDialog"),
   dialogContent: document.querySelector("#dialogContent"),
@@ -390,7 +392,6 @@ function renderEwbRelation(question, ewbQuestions) {
               <strong>${escapeHtml(item["题号"])} · ${escapeHtml(item["层级归属"])}</strong>
               <p><b>问题意图：</b>${escapeHtml(item["问题意图"] || "未提供")}</p>
               <p>${escapeHtml(item["题目"])}</p>
-              <small>一线主管影响度：${escapeHtml(item["一线主管影响度"])}</small>
             </div>
           `,
         )
@@ -460,8 +461,7 @@ window.__openQuestion = (id) => {
 
 function renderPyramid() {
   renderQuestionTray();
-  renderFactorySelector();
-  renderNarrative();
+  renderThinkingAssistant();
   renderMeasurementMap();
 }
 
@@ -488,49 +488,230 @@ function attachDropHandlers(root) {
 
 function renderQuestionTray() {
   const likedQuestions = getLikedQuestions();
-  if (!likedQuestions.length) {
-    els.questionTray.innerHTML = `
+  const atLimit = state.selectedIds.size >= MAX_SELECTED_QUESTIONS;
+  const items = likedQuestions
+    .map((question) => renderTrayItem(question, atLimit))
+    .join("");
+
+  els.questionTray.innerHTML = `
+    ${likedQuestions.length ? `<div class="tray-status"><span>已点亮 ${likedQuestions.length} 道</span><strong>已加入 ${state.selectedIds.size} / ${MAX_SELECTED_QUESTIONS}</strong></div>` : ""}
+    ${items || `
       <div class="empty-liked">
         <strong>还没有点亮题目</strong>
         <p>在单题卡片中点击 ❤️ 后，题目会出现在这里。</p>
       </div>
-    `;
-    return;
-  }
-
-  const atLimit = state.selectedIds.size >= MAX_SELECTED_QUESTIONS;
-  els.questionTray.innerHTML = `
-    <div class="tray-status">
-      <span>已点亮 ${likedQuestions.length} 道</span>
-      <strong>已加入 ${state.selectedIds.size} / ${MAX_SELECTED_QUESTIONS}</strong>
-    </div>
-    ${likedQuestions
-      .map((question) => {
-        const isSelected = state.selectedIds.has(question["题目编号"]);
-        const selected = isSelected ? " is-selected" : "";
-        const blocked = atLimit && !isSelected;
-        return `
-          <button class="tray-item${selected}${blocked ? " is-blocked" : ""}" type="button" draggable="${!blocked}" data-tray-id="${escapeAttr(question["题目编号"])}"${blocked ? ` disabled title="已达到 5 道题上限"` : ""}>
-            <strong>${escapeHtml(question["题目编号"])} · ${escapeHtml(getLevelLabel(question["层级"], question))}</strong>
-            <span>${escapeHtml(question["题目内容"])}</span>
-            <small>${escapeHtml(question["方向名称"])}</small>
-          </button>
-        `;
-      })
-      .join("")}
+    `}
   `;
 
-  els.questionTray.querySelectorAll(".tray-item").forEach((item) => {
-    item.addEventListener("dragstart", (event) => {
-      event.dataTransfer.setData("text/plain", item.dataset.trayId);
-    });
+  els.questionTray.querySelectorAll("[data-tray-id]").forEach((item) => {
     item.addEventListener("click", () => {
       const id = item.dataset.trayId;
+      if (item.classList.contains("is-blocked")) return;
       if (state.selectedIds.has(id)) state.selectedIds.delete(id);
       else trySelectQuestion(id);
       renderPyramid();
     });
   });
+
+  els.questionTray.querySelectorAll("[data-tray-id]").forEach((item) => {
+    item.addEventListener("dragstart", (event) => {
+      event.dataTransfer.setData("text/plain", item.dataset.trayId);
+    });
+  });
+}
+
+function renderTrayItem(question, atLimit) {
+  const qid = question["题目编号"];
+  const isSelected = state.selectedIds.has(qid);
+  const blocked = atLimit && !isSelected;
+  return `
+    <article class="tray-item${isSelected ? " is-selected" : ""}${blocked ? " is-blocked" : ""}" data-tray-id="${escapeAttr(qid)}" draggable="${!blocked}" aria-disabled="${blocked}">
+      <strong>${escapeHtml(qid)} · ${escapeHtml(question["方向名称"])}</strong>
+      <span>${escapeHtml(question["题目内容"])}</span>
+      <small>${isSelected ? "已加入测量地图；再次点击可移除" : blocked ? "已达到 5 道题上限" : "点击加入测量地图，或拖入对应层级"}</small>
+    </article>
+  `;
+}
+
+const THINKING_DIMENSIONS = [
+  { key: "d1", label: "可管理性", prompt: "得分低了，我们知道接下来该做些什么吗？" },
+  { key: "d2", label: "业务优先级", prompt: "今年公司业务的核心关注是什么？有没有资源用于改善？" },
+  { key: "d3", label: "个人共鸣度", prompt: "感同身受，这个问题对于现场员工的日常工作体验影响大吗？" },
+];
+
+function renderThinkingAssistant() {
+  const root = els.thinkingAssistant;
+  const likedQuestions = getLikedQuestions();
+  if (!root) return;
+  if (!likedQuestions.length) {
+    root.innerHTML = "";
+    state.thinkingCurrentId = "";
+    state.thinkingFinished = false;
+    return;
+  }
+
+  const likedIds = new Set(likedQuestions.map((question) => question["题目编号"]));
+  Object.keys(state.thinkingScores).forEach((qid) => {
+    if (!likedIds.has(qid)) delete state.thinkingScores[qid];
+  });
+  if (!likedIds.has(state.thinkingCurrentId)) state.thinkingCurrentId = likedQuestions[0]["题目编号"];
+
+  const completedCount = likedQuestions.filter((question) => hasThinkingScore(question["题目编号"])).length;
+  const currentQuestion = likedQuestions.find((question) => question["题目编号"] === state.thinkingCurrentId) || likedQuestions[0];
+  const currentIndex = likedQuestions.findIndex((question) => question["题目编号"] === currentQuestion["题目编号"]);
+  const activeId = currentQuestion["题目编号"];
+  const sortedQuestions = getThinkingSortedQuestions(likedQuestions);
+
+  root.innerHTML = `
+    <div class="thinking-assistant-shell${state.thinkingAssistantOpen ? " is-open" : ""}">
+      <button class="thinking-assistant-toggle" type="button" data-thinking-toggle aria-expanded="${state.thinkingAssistantOpen}">
+        <span class="thinking-assistant-title"><span class="thinking-assistant-icon" aria-hidden="true">⚖︎</span><strong>选题思考助手</strong><b>${completedCount}/${likedQuestions.length} 已打分</b></span>
+        <span class="thinking-assistant-toggle-label">${state.thinkingAssistantOpen ? "收起" : "展开"} <span aria-hidden="true">${state.thinkingAssistantOpen ? "▴" : "▾"}</span></span>
+      </button>
+      <div class="thinking-assistant-body">
+        <div class="thinking-assistant-heading">
+          <div>
+            <h3>选题思考助手</h3>
+            <p>对已点亮的题目逐一回答三个问题，帮自己想清楚。分数只有你自己能看到。</p>
+          </div>
+          <button class="thinking-collapse" type="button" data-thinking-toggle>收起 <span aria-hidden="true">▴</span></button>
+        </div>
+        <div class="thinking-stepper" role="tablist" aria-label="题目进度">
+          ${likedQuestions.map((question, index) => renderThinkingStep(question, index, activeId, state.thinkingFinished)).join("")}
+        </div>
+        <div class="thinking-question-card">
+          <span>${escapeHtml(currentQuestion["题目编号"])} · ${escapeHtml(currentQuestion["方向名称"])} · 第 ${currentIndex + 1}/${likedQuestions.length} 题</span>
+          <strong>${escapeHtml(currentQuestion["题目内容"])}</strong>
+        </div>
+        <div class="thinking-dimensions">
+          ${THINKING_DIMENSIONS.map((dimension) => renderThinkingDimension(currentQuestion, dimension)).join("")}
+        </div>
+        <div class="thinking-navigation">
+          <button class="thinking-nav-button" type="button" data-thinking-prev${currentIndex === 0 ? " hidden" : ""}>← 上一题</button>
+          <button class="thinking-skip" type="button" data-thinking-skip>跳过这题</button>
+          <button class="thinking-nav-button" type="button" data-thinking-next>${currentIndex === likedQuestions.length - 1 ? "完成" : "下一题 →"}</button>
+        </div>
+        <section class="thinking-ranking" aria-label="目前的排序">
+          <div class="thinking-ranking-heading"><span>目前的排序</span><small>分数只对你自己可见</small></div>
+          <div class="thinking-ranking-list">
+            ${sortedQuestions.map((question, index) => renderThinkingRankingRow(question, index, activeId, state.thinkingFinished)).join("")}
+          </div>
+        </section>
+      </div>
+    </div>
+  `;
+
+  root.querySelectorAll("[data-thinking-toggle]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.thinkingAssistantOpen = !state.thinkingAssistantOpen;
+      renderThinkingAssistant();
+    });
+  });
+
+  root.querySelectorAll("[data-thinking-step]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.thinkingCurrentId = button.dataset.thinkingStep;
+      state.thinkingFinished = false;
+      state.thinkingAssistantOpen = true;
+      renderThinkingAssistant();
+    });
+  });
+
+  root.querySelectorAll("[data-thinking-score]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const { qid, dimension } = button.dataset;
+      const value = Number(button.dataset.value);
+      const scores = state.thinkingScores[qid] || { d1: null, d2: null, d3: null };
+      scores[dimension] = scores[dimension] === value ? null : value;
+      if (scores.d1 === null && scores.d2 === null && scores.d3 === null) delete state.thinkingScores[qid];
+      else state.thinkingScores[qid] = scores;
+      renderThinkingAssistant();
+    });
+  });
+
+  root.querySelector("[data-thinking-prev]")?.addEventListener("click", () => {
+    if (currentIndex <= 0) return;
+    state.thinkingCurrentId = likedQuestions[currentIndex - 1]["题目编号"];
+    state.thinkingFinished = false;
+    renderThinkingAssistant();
+  });
+
+  const goNext = () => {
+    if (currentIndex >= likedQuestions.length - 1) {
+      state.thinkingFinished = true;
+      renderThinkingAssistant();
+      requestAnimationFrame(() => root.querySelector(".thinking-ranking")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+      return;
+    }
+    state.thinkingCurrentId = likedQuestions[currentIndex + 1]["题目编号"];
+    state.thinkingFinished = false;
+    renderThinkingAssistant();
+  };
+
+  root.querySelector("[data-thinking-next]")?.addEventListener("click", goNext);
+  root.querySelector("[data-thinking-skip]")?.addEventListener("click", goNext);
+}
+
+function renderThinkingStep(question, index, activeId, finished) {
+  const qid = question["题目编号"];
+  const completed = finished || hasThinkingScore(qid);
+  return `<button class="thinking-step${qid === activeId ? " is-current" : ""}${completed ? " is-complete" : ""}" type="button" role="tab" data-thinking-step="${escapeAttr(qid)}" aria-selected="${qid === activeId}">${escapeHtml(qid)}${completed ? " ✓" : ""}</button>`;
+}
+
+function renderThinkingDimension(question, dimension) {
+  const qid = question["题目编号"];
+  const scores = state.thinkingScores[qid] || {};
+  return `
+    <div class="thinking-dimension">
+      <strong>${dimension.label}</strong>
+      <span>${dimension.prompt}</span>
+      <div class="thinking-score-buttons" role="group" aria-label="${dimension.label}评分">
+        ${[1, 2, 3, 4, 5].map((value) => `<button class="thinking-score-button${scores[dimension.key] === value ? " is-active" : ""}" type="button" data-thinking-score data-qid="${escapeAttr(qid)}" data-dimension="${dimension.key}" data-value="${value}" aria-pressed="${scores[dimension.key] === value}">${value}</button>`).join("")}
+      </div>
+    </div>
+  `;
+}
+
+function getThinkingSortedQuestions(questions) {
+  return [...questions].sort((a, b) => {
+    const scoreA = getThinkingAverage(a["题目编号"]);
+    const scoreB = getThinkingAverage(b["题目编号"]);
+    if (scoreA === null && scoreB === null) return 0;
+    if (scoreA === null) return 1;
+    if (scoreB === null) return -1;
+    return scoreB - scoreA;
+  });
+}
+
+function renderThinkingRankingRow(question, sortedIndex, activeId, finished) {
+  const qid = question["题目编号"];
+  const score = getThinkingAverage(qid);
+  const current = !finished && qid === activeId;
+  const scoredQuestions = getThinkingSortedQuestions(getLikedQuestions()).filter((item) => getThinkingAverage(item["题目编号"]) !== null);
+  const rank = current || score === null ? "—" : scoredQuestions.findIndex((item) => item["题目编号"] === qid) + 1;
+  const display = current ? "打分中…" : score === null ? "未打分" : `${score.toFixed(1)}`;
+  const width = score === null ? 0 : Math.max(0, Math.min(100, (score / 5) * 100));
+  const isTop = rank === 1;
+  return `
+    <div class="thinking-ranking-row${isTop ? " is-top" : ""}${current ? " is-current" : ""}" data-ranking-qid="${escapeAttr(qid)}">
+      <b class="thinking-ranking-rank">${rank}</b>
+      <strong class="thinking-ranking-qid">${escapeHtml(qid)}</strong>
+      <span class="thinking-ranking-track"><i style="width:${width}%"></i></span>
+      <span class="thinking-ranking-score">${display}</span>
+    </div>
+  `;
+}
+
+function hasThinkingScore(qid) {
+  const scores = state.thinkingScores[qid];
+  return Boolean(scores && [scores.d1, scores.d2, scores.d3].some((value) => Number.isFinite(value)));
+}
+
+function getThinkingAverage(qid) {
+  const scores = state.thinkingScores[qid];
+  if (!scores) return null;
+  const values = [scores.d1, scores.d2, scores.d3].filter((value) => Number.isFinite(value));
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
 }
 
 function trySelectQuestion(id) {

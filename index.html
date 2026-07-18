@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>EWB 定制问题库交互式展示工具</title>
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./styles.css?v=20260717-thinking-assistant-v3" />
   </head>
   <body>
     <header class="app-header">
@@ -72,16 +72,14 @@
             <section id="measurementMap" class="measurement-map measurement-map-stage" aria-label="完整测量地图"></section>
             <aside class="selection-desk" aria-label="拖拽选题区">
               <div class="section-heading">
-                <h2>输入A：喜欢并选定的题目</h2>
+                <h2>心动清单</h2>
                 <button id="clearSelection" class="secondary-button" type="button">清空</button>
               </div>
               <p class="desk-note">这里列出所有已点亮 ❤️ 的题目；最多选择 5 道加入测量地图。</p>
               <div id="questionTray" class="question-tray"></div>
-              <div id="factorySelector" class="factory-selector"></div>
-              <div id="coverageNarrative" class="coverage-narrative"></div>
+              <section id="thinkingAssistant" class="thinking-assistant" aria-label="选题思考助手"></section>
             </aside>
           </div>
-          <section id="matchNarrative" class="match-narrative" aria-label="匹配检验"></section>
         </section>
       </section>
     </main>
@@ -92,6 +90,6 @@
     </dialog>
 
     <script src="./data/ewb-data.js"></script>
-    <script src="./app.js"></script>
+    <script src="./app.js?v=20260718-thinking-assistant-v4"></script>
   </body>
 </html>
