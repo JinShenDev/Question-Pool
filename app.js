@@ -183,12 +183,10 @@ function renderFilters() {
       const direction = state.data.directions.find((item) => item["方向名称"] === directionName);
       const active = state.filters.direction === directionName ? " is-active" : "";
       const count = direction ? `${direction["题目数量"]}题` : `${state.data.customQuestions.length}题`;
-      const vote = direction ? direction["NIKE LC调研投票占比"] : "全部方向";
       return `
         <button class="direction-filter${active}" type="button" data-direction="${escapeAttr(directionName)}">
           <strong>${escapeHtml(directionName)}</strong>
           <small>${escapeHtml(count)}</small>
-          <span>${escapeHtml(vote)}</span>
         </button>
       `;
     })
@@ -235,12 +233,6 @@ function renderDirectionGroup(directionName, questions) {
   const direction = state.data.directions.find((item) => item["方向名称"] === directionName);
   const level = direction?.["所属层级"] || questions[0]?.["层级"] || "";
   const color = palette[level] || { bg: "#eef2f5", fg: "#344054" };
-  const vote = String(direction?.["NIKE LC调研投票占比"] || "");
-  const percent = parseInt(vote, 10);
-  const meter = Number.isFinite(percent)
-    ? `<div class="meter-track"><div class="meter-fill" style="width:${percent}%"></div></div>`
-    : `<div class="meter-track"><div class="meter-fill" style="width:0"></div></div>`;
-
   return `
     <article class="direction-group">
       <div class="direction-head" style="border-left-color:${color.fg}">
@@ -251,10 +243,6 @@ function renderDirectionGroup(directionName, questions) {
           </div>
           <h2>${escapeHtml(directionName)}</h2>
           <p>${escapeHtml(direction?.["方向定位说明"] || "暂无方向说明")}</p>
-        </div>
-        <div class="vote-meter">
-          <span>NIKE LC 调研投票：${escapeHtml(vote || "暂无")}</span>
-          ${meter}
         </div>
       </div>
       <div class="question-grid">

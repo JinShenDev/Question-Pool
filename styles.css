@@ -49,6 +49,30 @@ button {
   border-bottom: 1px solid var(--line);
 }
 
+.language-switch {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.language-switch a,
+.language-switch span {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--accent-dark);
+  font-size: 12px;
+  padding: 6px 10px;
+  text-decoration: none;
+}
+
+.language-switch [aria-current="page"] {
+  background: var(--accent-dark);
+  border-color: var(--accent-dark);
+  color: #fff;
+  font-weight: 700;
+}
+
 .eyebrow {
   margin: 0 0 6px;
   color: var(--accent-dark);
